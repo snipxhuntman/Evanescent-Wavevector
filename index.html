@@ -1,0 +1,625 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Evanescent Wave & K-Space Simulator</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    
+    <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.8/dist/katex.min.css">
+    <script src="https://cdn.jsdelivr.net/npm/katex@0.16.8/dist/katex.min.js"></script>
+    <script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.8/dist/contrib/auto-render.min.js"></script>
+
+    <style>
+        @import url('https://fonts.googleapis.com/css2?family=Inter:wght@300;400;600;700&display=swap');
+        @import url('https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;700&display=swap');
+        
+        body {
+            font-family: 'Inter', sans-serif;
+            background-color: #0f172a;
+            color: #f8fafc;
+            margin: 0;
+            overflow-x: hidden;
+        }
+
+        .math-font {
+            font-family: 'JetBrains Mono', monospace;
+        }
+
+        /* Custom scrollbar for controls */
+        ::-webkit-scrollbar { width: 8px; }
+        ::-webkit-scrollbar-track { background: #1e293b; }
+        ::-webkit-scrollbar-thumb { background: #475569; border-radius: 4px; }
+        ::-webkit-scrollbar-thumb:hover { background: #64748b; }
+
+        input[type=range] {
+            accent-color: #38bdf8;
+        }
+    </style>
+</head>
+<body class="h-screen flex flex-col md:flex-row overflow-hidden">
+
+    <div class="w-full md:w-1/3 lg:w-1/4 bg-slate-900 border-r border-slate-700 p-6 flex flex-col gap-6 overflow-y-auto z-10 shadow-2xl">
+        <div>
+            <h1 class="text-3xl font-bold bg-clip-text text-transparent bg-gradient-to-r from-sky-400 to-indigo-400">
+                Wavevector Simulation
+            </h1>
+            <p class="text-slate-400 text-base mt-2">Total Internal Reflection & Evanescent Waves</p>
+        </div>
+
+        <!-- System State Badge -->
+        <div id="stateBadge" class="px-4 py-3 rounded-lg font-bold text-center border transition-colors duration-300 text-lg">
+            Refraction
+        </div>
+
+        <div class="flex flex-col gap-5 bg-slate-800 p-5 rounded-xl border border-slate-700">
+            <h2 class="text-lg font-semibold text-slate-300 uppercase tracking-wider">Controls</h2>
+            
+            <div class="flex flex-col gap-2">
+                <div class="flex justify-between items-center">
+                    <label class="text-base font-medium">Angle of Inc. \((\theta_1)\)</label>
+                    <span id="angleValue" class="text-lg font-bold text-sky-400">45.0°</span>
+                </div>
+                <input type="range" id="angleSlider" min="0" max="89.9" step="0.1" value="45" class="w-full h-2 rounded-lg appearance-none bg-slate-700 cursor-pointer">
+            </div>
+
+            <div class="flex flex-col gap-2">
+                <div class="flex justify-between items-center">
+                    <label class="text-base font-medium">Medium 1 \((n_1 \text{ Dense})\)</label>
+                    <span id="n1Value" class="text-lg font-bold text-slate-300">1.50</span>
+                </div>
+                <input type="range" id="n1Slider" min="1.0" max="2.5" step="0.01" value="1.5" class="w-full h-2 rounded-lg appearance-none bg-slate-700 cursor-pointer">
+            </div>
+
+            <div class="flex flex-col gap-2">
+                <div class="flex justify-between items-center">
+                    <label class="text-base font-medium">Medium 2 \((n_2 \text{ Rare})\)</label>
+                    <span id="n2Value" class="text-lg font-bold text-slate-300">1.00</span>
+                </div>
+                <input type="range" id="n2Slider" min="1.0" max="2.5" step="0.01" value="1.0" class="w-full h-2 rounded-lg appearance-none bg-slate-700 cursor-pointer">
+            </div>
+        </div>
+
+        <!-- Math Readout -->
+        <div class="flex flex-col gap-4 bg-slate-800 p-5 rounded-xl border border-slate-700 text-base lg:text-lg">
+            <h2 class="text-lg font-semibold text-slate-300 uppercase tracking-wider font-sans mb-1">Momentum Budget (k-space)</h2>
+            
+            <div class="flex justify-between items-center">
+                <span class="text-slate-400">Critical Angle:</span>
+                <span id="criticalAngleText" class="text-yellow-400 font-bold">---</span>
+            </div>
+            
+            <div class="border-t border-slate-700 my-1"></div>
+
+            <div class="flex justify-between items-center">
+                <span class="text-slate-400">Req. Parallel k:</span>
+                <span id="kParallelText" class="text-fuchsia-400 font-bold">---</span>
+            </div>
+            
+            <div class="flex justify-between items-center">
+                <span class="text-slate-400">Med 2 Max Budget:</span>
+                <span id="n2BudgetText" class="text-rose-400 font-bold">---</span>
+            </div>
+
+            <div class="border-t border-slate-700 my-1"></div>
+
+            <div class="flex justify-between items-center" id="kzContainer">
+                <span class="text-slate-400">Perpendicular k:</span>
+                <span id="kzText" class="text-lime-400 font-bold">---</span>
+            </div>
+        </div>
+        
+        <div class="text-sm text-slate-400 mt-auto leading-relaxed">
+            <p>The parallel wavevector <span class="text-fuchsia-400 font-bold">\( k_{\parallel} \)</span> must match across the boundary.</p>
+            <p class="mt-2">When <span class="text-fuchsia-400 font-bold">\( k_{\parallel} > n_2 k_0 \)</span>, the required momentum exceeds the budget of Medium 2. The perpendicular component <span class="text-lime-400 font-bold">\( k_{2,z} \)</span> becomes imaginary (Evanescent Wave).</p>
+        </div>
+    </div>
+
+    <div class="w-full md:w-2/3 lg:w-3/4 flex flex-col p-4 md:p-6 gap-6 bg-slate-950 relative">
+        <!-- Physical Space Canvas -->
+        <div id="physContainer" class="flex-1 relative rounded-2xl border border-slate-800 bg-black overflow-hidden shadow-inner flex flex-col">
+            <div class="absolute top-4 left-4 z-10 bg-black/60 px-3 py-1 rounded backdrop-blur border border-slate-700 text-sm text-slate-300">
+                Physical Space (Ray Diagram)
+            </div>
+            <canvas id="physicalCanvas" class="w-full h-full"></canvas>
+        </div>
+
+        <!-- K-Space Canvas -->
+        <div id="kContainer" class="flex-1 relative rounded-2xl border border-slate-800 bg-slate-900 overflow-hidden shadow-inner flex flex-col">
+            <div class="absolute top-4 left-4 z-10 bg-black/60 px-3 py-1 rounded backdrop-blur border border-slate-700 text-sm text-slate-300">
+                K-Space (Wavevector Budget)
+            </div>
+            <canvas id="kSpaceCanvas" class="w-full h-full"></canvas>
+        </div>
+    </div>
+
+    <script>
+        const UI = {
+            angleValue: document.getElementById('angleValue'),
+            n1Value: document.getElementById('n1Value'),
+            n2Value: document.getElementById('n2Value'),
+            angleSlider: document.getElementById('angleSlider'),
+            n1Slider: document.getElementById('n1Slider'),
+            n2Slider: document.getElementById('n2Slider'),
+            stateBadge: document.getElementById('stateBadge'),
+            criticalAngleText: document.getElementById('criticalAngleText'),
+            kParallelText: document.getElementById('kParallelText'),
+            n2BudgetText: document.getElementById('n2BudgetText'),
+            kzText: document.getElementById('kzText')
+        };
+
+        const physCanvas = document.getElementById('physicalCanvas');
+        const physCtx = physCanvas.getContext('2d');
+        const kCanvas = document.getElementById('kSpaceCanvas');
+        const kCtx = kCanvas.getContext('2d');
+
+        // State variables
+        let n1 = 1.5;
+        let n2 = 1.0;
+        let theta1Deg = 45;
+        let theta1Rad = theta1Deg * Math.PI / 180;
+        let time = 0;
+
+        // Colors
+        const COLORS = {
+            n1Bg: '#0f172a',
+            n2Bg: '#020617',
+            incident: '#38bdf8', // Sky
+            reflected: '#818cf8', // Indigo
+            refracted: '#34d399', // Emerald
+            evanescent: '#f43f5e', // Rose
+            kParallel: '#d946ef', // Fuchsia
+            kz: '#84cc16' // Lime
+        };
+
+        function renderMathLabel(containerId, id, tex, cssX, cssY, colorClass, extraClasses = "text-xl font-bold drop-shadow-[0_2px_4px_rgba(0,0,0,1)]") {
+            let container = document.getElementById(containerId);
+            if (!container) return;
+            let el = document.getElementById(id);
+            if (!el) {
+                el = document.createElement('div');
+                el.id = id;
+                container.appendChild(el);
+            }
+            el.className = `pointer-events-none absolute z-20 ${colorClass} ${extraClasses} transition-all duration-75 ease-out`;
+            el.style.left = cssX + 'px';
+            el.style.top = cssY + 'px';
+            el.style.transform = 'translate(-50%, -50%)';
+            el.style.display = 'block';
+
+            // Only re-render KaTeX if the actual math expression changes to save performance
+            if (el.dataset.tex !== tex) {
+                katex.render(tex, el, {throwOnError: false});
+                el.dataset.tex = tex;
+            }
+        }
+
+        function hideMathLabel(id) {
+            let el = document.getElementById(id);
+            if (el) el.style.display = 'none';
+        }
+
+        function resizeCanvas() {
+            const updateSize = (canvas) => {
+                const rect = canvas.parentElement.getBoundingClientRect();
+                canvas.width = rect.width * window.devicePixelRatio;
+                canvas.height = rect.height * window.devicePixelRatio;
+                // Store CSS dimensions for DOM label positioning
+                canvas.cssWidth = rect.width;
+                canvas.cssHeight = rect.height;
+            };
+            updateSize(physCanvas);
+            updateSize(kCanvas);
+            draw();
+        }
+
+        window.addEventListener('resize', resizeCanvas);
+
+        function attachListeners() {
+            const updateState = () => {
+                n1 = parseFloat(UI.n1Slider.value);
+                n2 = parseFloat(UI.n2Slider.value);
+                
+                // Enforce n1 >= n2 for TIR to be possible in this sim
+                if (n2 > n1) {
+                    n2 = n1;
+                    UI.n2Slider.value = n2;
+                }
+                
+                theta1Deg = parseFloat(UI.angleSlider.value);
+                theta1Rad = theta1Deg * Math.PI / 180;
+                
+                UI.angleValue.innerText = theta1Deg.toFixed(1) + '°';
+                UI.n1Value.innerText = n1.toFixed(2);
+                UI.n2Value.innerText = n2.toFixed(2);
+                
+                draw();
+            };
+
+            UI.angleSlider.addEventListener('input', updateState);
+            UI.n1Slider.addEventListener('input', updateState);
+            UI.n2Slider.addEventListener('input', updateState);
+        }
+
+        function calculatePhysics() {
+            // Calculate critical angle
+            let thetaC = Math.asin(n2 / n1);
+            let isTIR = false;
+            
+            if (isNaN(thetaC) || theta1Rad >= thetaC) {
+                isTIR = true;
+                if (isNaN(thetaC)) thetaC = Math.PI / 2; // If n2 > n1, no TIR
+            }
+
+            // Wavevectors (scaled such that k0 = 1 for mathematical simplicity)
+            const k1_total = n1;
+            const k2_total = n2;
+            
+            // Parallel component (Must match!)
+            const k_parallel = k1_total * Math.sin(theta1Rad);
+            
+            // Perpendicular components
+            const k1_z = k1_total * Math.cos(theta1Rad);
+            let k2_z = 0;
+            let k2_z_imaginary = 0;
+
+            if (isTIR) {
+                // TIR: k_parallel > k2_total. Result is imaginary.
+                k2_z_imaginary = Math.sqrt(k_parallel**2 - k2_total**2);
+            } else {
+                // Refraction: Real k_z
+                k2_z = Math.sqrt(k2_total**2 - k_parallel**2);
+            }
+
+            const theta2Rad = Math.asin(k_parallel / n2); // Transmitted angle (if real)
+
+            return {
+                thetaC, isTIR, k1_total, k2_total, k_parallel, 
+                k1_z, k2_z, k2_z_imaginary, theta2Rad
+            };
+        }
+
+        function updateUI(physics) {
+            UI.criticalAngleText.innerText = (physics.thetaC * 180 / Math.PI).toFixed(1) + '°';
+            
+            // Dynamic KaTeX rendering for math readouts
+            katex.render(`\\theta_c = ${(physics.thetaC * 180 / Math.PI).toFixed(1)}^\\circ`, UI.criticalAngleText, {throwOnError: false});
+            katex.render(`k_{\\parallel} = ${physics.k_parallel.toFixed(3)}`, UI.kParallelText, {throwOnError: false});
+            katex.render(`n_2 k_0 = ${physics.k2_total.toFixed(3)}`, UI.n2BudgetText, {throwOnError: false});
+
+            const kzContainer = document.getElementById('kzContainer');
+
+            if (physics.isTIR) {
+                UI.stateBadge.innerText = 'TOTAL INTERNAL REFLECTION';
+                UI.stateBadge.className = 'px-4 py-3 rounded-lg font-bold text-center border bg-rose-950/50 border-rose-500 text-rose-400 text-lg shadow-lg shadow-rose-900/50';
+                katex.render(`k_{2,z} = \\pm ${physics.k2_z_imaginary.toFixed(3)} i`, UI.kzText, {throwOnError: false});
+                kzContainer.className = 'flex justify-between items-center text-rose-400 font-bold';
+            } else {
+                UI.stateBadge.innerText = 'REFRACTION';
+                UI.stateBadge.className = 'px-4 py-3 rounded-lg font-bold text-center border bg-emerald-950/50 border-emerald-500 text-emerald-400 text-lg';
+                katex.render(`k_{2,z} = ${physics.k2_z.toFixed(3)}`, UI.kzText, {throwOnError: false});
+                kzContainer.className = 'flex justify-between items-center text-lime-400 font-bold';
+            }
+        }
+
+        function drawPhysical(ctx, phys) {
+            const w = ctx.canvas.width;
+            const h = ctx.canvas.height;
+            const cx = w / 2;
+            const cy = h / 2;
+
+            ctx.clearRect(0, 0, w, h);
+            
+            // Draw Media Backgrounds
+            ctx.fillStyle = COLORS.n2Bg;
+            ctx.fillRect(0, 0, w, cy);
+            ctx.fillStyle = COLORS.n1Bg;
+            ctx.fillRect(0, cy, w, h);
+
+            // Draw Boundary Line
+            ctx.beginPath();
+            ctx.moveTo(0, cy);
+            ctx.lineTo(w, cy);
+            ctx.strokeStyle = '#475569';
+            ctx.lineWidth = 2 * window.devicePixelRatio;
+            ctx.stroke();
+
+            // Draw Normal Line (Dashed)
+            ctx.beginPath();
+            ctx.moveTo(cx, 0);
+            ctx.lineTo(cx, h);
+            ctx.strokeStyle = '#334155';
+            ctx.setLineDash([10, 10]);
+            ctx.stroke();
+            ctx.setLineDash([]);
+
+            const rayLength = Math.max(w, h);
+
+            ctx.save();
+            ctx.translate(cx, cy);
+
+            // 1. Incident Ray (Comes from bottom left)
+            ctx.beginPath();
+            ctx.moveTo(0, 0);
+            ctx.lineTo(-rayLength * Math.sin(theta1Rad), rayLength * Math.cos(theta1Rad));
+            ctx.strokeStyle = COLORS.incident;
+            ctx.lineWidth = 4 * window.devicePixelRatio;
+            ctx.lineCap = 'round';
+            ctx.stroke();
+
+            // Incident Arrow
+            drawArrow(ctx, -200 * Math.sin(theta1Rad), 200 * Math.cos(theta1Rad), theta1Rad - Math.PI/2, COLORS.incident);
+
+            if (phys.isTIR) {
+                // 2. TIR Reflected Ray (Goes to bottom right, 100% intensity)
+                ctx.beginPath();
+                ctx.moveTo(0, 0);
+                ctx.lineTo(rayLength * Math.sin(theta1Rad), rayLength * Math.cos(theta1Rad));
+                ctx.strokeStyle = COLORS.reflected;
+                ctx.lineWidth = 4 * window.devicePixelRatio;
+                ctx.stroke();
+                drawArrow(ctx, 200 * Math.sin(theta1Rad), 200 * Math.cos(theta1Rad), -theta1Rad - Math.PI/2, COLORS.reflected);
+
+                // 3. Evanescent Wave (Exponential Decay + Oscillating surface wave)
+                drawEvanescentWave(ctx, w, h, phys);
+
+            } else {
+                hideMathLabel('label-decay');
+                // 2. Refracted Ray (Goes to top right)
+                ctx.beginPath();
+                ctx.moveTo(0, 0);
+                ctx.lineTo(rayLength * Math.sin(phys.theta2Rad), -rayLength * Math.cos(phys.theta2Rad));
+                ctx.strokeStyle = COLORS.refracted;
+                ctx.lineWidth = 4 * window.devicePixelRatio;
+                ctx.stroke();
+                drawArrow(ctx, 200 * Math.sin(phys.theta2Rad), -200 * Math.cos(phys.theta2Rad), -phys.theta2Rad + Math.PI/2, COLORS.refracted);
+
+                // Partial Reflected Ray (Faint)
+                ctx.beginPath();
+                ctx.moveTo(0, 0);
+                ctx.lineTo(rayLength * Math.sin(theta1Rad), rayLength * Math.cos(theta1Rad));
+                ctx.strokeStyle = COLORS.reflected + '44'; // Add transparency
+                ctx.lineWidth = 2 * window.devicePixelRatio;
+                ctx.stroke();
+            }
+
+            ctx.restore();
+        }
+
+        function drawEvanescentWave(ctx, w, h, phys) {
+            // The Evanescent Field Gradient
+            // We use the decay constant (alpha = k2_z_imaginary) to dictate how far the glow extends
+            const decayScale = 150; // Visual scaling factor
+            const penetrationDepth = decayScale / Math.max(0.1, phys.k2_z_imaginary);
+            
+            const gradient = ctx.createLinearGradient(0, 0, 0, -penetrationDepth * 2);
+            gradient.addColorStop(0, COLORS.evanescent + '88'); // Semi-transparent Rose
+            gradient.addColorStop(1, COLORS.evanescent + '00'); // Transparent
+
+            ctx.fillStyle = gradient;
+            ctx.fillRect(0, -penetrationDepth * 2, w/2, penetrationDepth * 2);
+
+            // Draw the exponential decay curve envelope
+            ctx.beginPath();
+            ctx.moveTo(0, 0);
+            for(let y = 0; y > -h/2; y -= 2) {
+                // E = E0 * exp(-alpha * z)
+                // We plot this sideways so amplitude is on the X axis, depth is on Y axis
+                let amplitude = 100 * Math.exp(-Math.abs(y) / penetrationDepth);
+                ctx.lineTo(amplitude, y);
+            }
+            ctx.strokeStyle = COLORS.evanescent;
+            ctx.lineWidth = 2;
+            ctx.setLineDash([5, 5]);
+            ctx.stroke();
+            ctx.setLineDash([]);
+
+            // Label the decay using KaTeX DOM overlay
+            const cssCx = ctx.canvas.cssWidth / 2;
+            const cssCy = ctx.canvas.cssHeight / 2;
+            renderMathLabel('physContainer', 'label-decay', 'e^{-\\alpha z}', cssCx + 80, cssCy - 70, 'text-rose-400', 'text-xl font-bold drop-shadow-[0_2px_4px_rgba(0,0,0,0.8)]');
+            
+            // Draw surface waves along boundary (x-axis oscillation)
+            ctx.beginPath();
+            for(let x = 0; x < w/2; x += 2) {
+                // cos(k_x * x - w*t)
+                let waveY = -15 * Math.cos((phys.k_parallel * x / 20) - time);
+                if(x===0) ctx.moveTo(x, waveY);
+                else ctx.lineTo(x, waveY);
+            }
+            ctx.strokeStyle = COLORS.evanescent;
+            ctx.lineWidth = 2;
+            ctx.stroke();
+        }
+
+        function drawKSpace(ctx, phys) {
+            const w = ctx.canvas.width;
+            const h = ctx.canvas.height;
+            const cx = w / 2;
+            const cy = h / 2;
+            const scale = Math.min(w, h) / 6; // Base scale for k=1
+            
+            const dpr = window.devicePixelRatio;
+            const cssCx = ctx.canvas.cssWidth / 2;
+            const cssCy = ctx.canvas.cssHeight / 2;
+            const cssScale = scale / dpr;
+
+            ctx.clearRect(0, 0, w, h);
+
+            ctx.save();
+            ctx.translate(cx, cy);
+
+            // Draw Axes
+            ctx.beginPath();
+            ctx.moveTo(-w/2, 0); ctx.lineTo(w/2, 0);
+            ctx.moveTo(0, -h/2); ctx.lineTo(0, h/2);
+            ctx.strokeStyle = '#334155';
+            ctx.lineWidth = 1;
+            ctx.stroke();
+            
+            // Axes Labels (DOM rendered)
+            renderMathLabel('kContainer', 'label-kpar-axis', 'k_\\parallel \\text{ (Parallel)}', cssCx * 2 - 80, cssCy - 20, 'text-slate-400', 'text-sm opacity-75');
+            renderMathLabel('kContainer', 'label-kz-axis', 'k_z \\text{ (Perp.)}', cssCx + 50, 20, 'text-slate-400', 'text-sm opacity-75');
+
+            // Draw Budget Circles (Isofrequency contours)
+            // Medium 1 (Dense) - Bottom
+            const r1 = phys.k1_total * scale;
+            ctx.beginPath();
+            ctx.arc(0, 0, r1, 0, Math.PI, false); // Bottom half
+            ctx.strokeStyle = '#1e3a8a'; // Dark blue
+            ctx.lineWidth = 2;
+            ctx.fillStyle = '#1e3a8a22';
+            ctx.fill();
+            ctx.stroke();
+
+            // Medium 2 (Rare) - Top
+            const r2 = phys.k2_total * scale;
+            ctx.beginPath();
+            ctx.arc(0, 0, r2, Math.PI, 0, false); // Top half
+            ctx.strokeStyle = '#881337'; // Dark rose
+            ctx.lineWidth = 2;
+            ctx.fillStyle = '#88133722';
+            ctx.fill();
+            ctx.stroke();
+
+            // Calculate exact vector endpoints
+            const kix = phys.k_parallel * scale;
+            const kiy = phys.k1_z * scale; // positive in math, but in canvas we go negative to point UP.
+            
+            const cssKix = kix / dpr;
+            const cssKiy = kiy / dpr;
+
+            // 1. Incident Vector (from Medium 1 to boundary)
+            drawVector(ctx, 0, 0, kix, kiy, COLORS.incident);
+            renderMathLabel('kContainer', 'label-ki', '\\mathbf{k}_i', cssCx + cssKix/2 + 20, cssCy + cssKiy/2 + 15, 'text-sky-400', 'text-lg font-bold drop-shadow-[0_2px_4px_rgba(0,0,0,1)]');
+
+            // Draw parallel component shadow (Horizontal constraint)
+            ctx.beginPath();
+            ctx.moveTo(kix, kiy);
+            ctx.lineTo(kix, 0);
+            ctx.strokeStyle = COLORS.kParallel;
+            ctx.setLineDash([5, 5]);
+            ctx.lineWidth = 2;
+            ctx.stroke();
+            ctx.setLineDash([]);
+            
+            // Draw k|| vector explicitly along axis
+            drawVector(ctx, 0, 0, kix, 0, COLORS.kParallel);
+            renderMathLabel('kContainer', 'label-kpar', '\\mathbf{k}_\\parallel', cssCx + cssKix/2, cssCy + 25, 'text-fuchsia-400', 'text-lg font-bold drop-shadow-[0_2px_4px_rgba(0,0,0,1)]');
+
+            // Draw kz component explicitly on axis
+            drawVector(ctx, 0, 0, 0, kiy, COLORS.kz);
+            renderMathLabel('kContainer', 'label-kz1', '\\mathbf{k}_{z1}', cssCx - 35, cssCy + cssKiy/2, 'text-lime-400', 'text-lg font-bold drop-shadow-[0_2px_4px_rgba(0,0,0,1)]');
+
+            // The absolute constraint line for Medium 2
+            ctx.beginPath();
+            ctx.moveTo(kix, 0);
+            ctx.lineTo(kix, -h/2);
+            ctx.strokeStyle = COLORS.kParallel + '88';
+            ctx.setLineDash([2, 4]);
+            ctx.stroke();
+            ctx.setLineDash([]);
+
+            // 2. Transmitted Vector Logic
+            if (phys.isTIR) {
+                // TIR condition. The constraint line misses the n2 circle.
+                // Draw a marker showing it missed
+                ctx.beginPath();
+                ctx.arc(kix, 0, 6, 0, Math.PI*2);
+                ctx.fillStyle = COLORS.evanescent;
+                ctx.fill();
+                
+                renderMathLabel('kContainer', 'label-misses', 'k_\\parallel > n_2 k_0 \\text{ (Misses budget!)}', cssCx + cssKix + 20, cssCy - 15, 'text-rose-400', 'text-sm font-medium w-max text-left bg-slate-900/90 px-2 py-1 rounded-md border border-rose-500/30 shadow-lg backdrop-blur-sm z-30');
+                renderMathLabel('kContainer', 'label-kz2-imag', `k_{2,z} = \\pm ${phys.k2_z_imaginary.toFixed(2)}i`, cssCx + 30, cssCy - 70, 'text-lime-400', 'text-base font-bold w-max text-left bg-slate-900/90 px-2 py-1 rounded-md border border-lime-500/30 shadow-lg backdrop-blur-sm z-30');
+                
+                hideMathLabel('label-kt');
+                hideMathLabel('label-kz2');
+
+            } else {
+                // Refraction condition. Constraint line hits the n2 circle.
+                const ktz = -phys.k2_z * scale; // Canvas Y goes down, so negative is UP.
+                const cssKtz = ktz / dpr;
+                
+                // Draw Intersection point
+                ctx.beginPath();
+                ctx.arc(kix, ktz, 5, 0, Math.PI*2);
+                ctx.fillStyle = COLORS.refracted;
+                ctx.fill();
+
+                // Draw Transmitted Vector
+                drawVector(ctx, 0, 0, kix, ktz, COLORS.refracted);
+                renderMathLabel('kContainer', 'label-kt', '\\mathbf{k}_t', cssCx + cssKix/2 + 25, cssCy + cssKtz/2 - 15, 'text-emerald-400', 'text-lg font-bold drop-shadow-[0_2px_4px_rgba(0,0,0,1)]');
+                
+                // Draw kz2
+                ctx.beginPath();
+                ctx.moveTo(kix, 0);
+                ctx.lineTo(kix, ktz);
+                ctx.strokeStyle = COLORS.kz;
+                ctx.setLineDash([5, 5]);
+                ctx.stroke();
+                ctx.setLineDash([]);
+                drawVector(ctx, 0, 0, 0, ktz, COLORS.kz);
+                renderMathLabel('kContainer', 'label-kz2', '\\mathbf{k}_{z2}', cssCx - 35, cssCy + cssKtz/2, 'text-lime-400', 'text-lg font-bold drop-shadow-[0_2px_4px_rgba(0,0,0,1)]');
+                
+                hideMathLabel('label-misses');
+                hideMathLabel('label-kz2-imag');
+            }
+
+            ctx.restore();
+        }
+
+        function drawVector(ctx, x1, y1, x2, y2, color) {
+            ctx.beginPath();
+            ctx.moveTo(x1, y1);
+            ctx.lineTo(x2, y2);
+            ctx.strokeStyle = color;
+            ctx.lineWidth = 3;
+            ctx.stroke();
+
+            // Arrow head
+            const angle = Math.atan2(y2 - y1, x2 - x1);
+            drawArrow(ctx, x2, y2, angle, color);
+        }
+
+        function drawArrow(ctx, x, y, angle, color) {
+            const headlen = 10;
+            ctx.beginPath();
+            ctx.moveTo(x, y);
+            ctx.lineTo(x - headlen * Math.cos(angle - Math.PI / 6), y - headlen * Math.sin(angle - Math.PI / 6));
+            ctx.lineTo(x - headlen * Math.cos(angle + Math.PI / 6), y - headlen * Math.sin(angle + Math.PI / 6));
+            ctx.lineTo(x, y);
+            ctx.fillStyle = color;
+            ctx.fill();
+        }
+
+        function draw() {
+            const physics = calculatePhysics();
+            updateUI(physics);
+            drawPhysical(physCtx, physics);
+            drawKSpace(kCtx, physics);
+        }
+
+        function animate() {
+            time += 0.05; // Advance wave phase
+            draw();
+            requestAnimationFrame(animate);
+        }
+
+        window.onload = function() {
+            // Render static LaTeX marked by \( ... \)
+            renderMathInElement(document.body, {
+              delimiters: [
+                  {left: '$$', right: '$$', display: true},
+                  {left: '\\(', right: '\\)', display: false}
+              ],
+              throwOnError: false
+            });
+            
+            attachListeners();
+            resizeCanvas();
+            animate(); // Start animation loop
+        };
+
+    </script>
+</body>
+</html>
